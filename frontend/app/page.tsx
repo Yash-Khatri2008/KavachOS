@@ -12,6 +12,7 @@ import {
   RotateCcw,
   AlertTriangle,
   Lock,
+  RefreshCw,
 } from "lucide-react";
 
 interface NodeData {
@@ -39,6 +40,7 @@ const WS_URL = "wss://kavachos.onrender.com/ws";
 export default function KavachDashboard() {
   const [grid, setGrid] = useState<GridState | null>(null);
   const [connected, setConnected] = useState(false);
+  const [selectedNodeId, setSelectedNodeId] = useState<string>("SUB-01");
 
   useEffect(() => {
     let ws: WebSocket;
@@ -75,7 +77,7 @@ export default function KavachDashboard() {
       <div className="min-h-screen bg-slate-950 text-slate-200 flex flex-col items-center justify-center gap-3">
         <Activity className="w-10 h-10 text-emerald-400 animate-pulse" />
         <p className="text-lg font-mono">Connecting to KavachOS Telemetry Engine...</p>
-        <p className="text-xs text-slate-500">Ensure FastAPI is running on port 8000</p>
+        <p className="text-xs text-slate-500">Waking up cloud telemetry node...</p>
       </div>
     );
   }
@@ -204,7 +206,7 @@ export default function KavachDashboard() {
               onClick={() => triggerAction("/api/contain")}
               className="px-4 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-lg shrink-0 transition"
             >
-              Approve Isolation Now
+              Isolate All Compromised
             </button>
           )}
         </div>
@@ -225,6 +227,7 @@ export default function KavachDashboard() {
               const isTamper = node.status === "CYBER_TAMPER";
               const isCutoff = node.status === "OVERLOAD_CUTOFF";
               const isIsolated = node.status === "ISOLATED";
+              const isHealthy = node.status === "HEALTHY";
 
               let cardStyle = "bg-slate-900/70 border-slate-800";
               let badgeStyle = "bg-emerald-500/10 text-emerald-400 border-emerald-500/30";
@@ -236,14 +239,17 @@ export default function KavachDashboard() {
                 cardStyle = "bg-amber-950/40 border-amber-500";
                 badgeStyle = "bg-amber-500/20 text-amber-300 border-amber-500/50";
               } else if (isIsolated) {
-                cardStyle = "bg-slate-900/40 border-sky-500/40 opacity-80";
+                cardStyle = "bg-slate-900/40 border-sky-500/40 opacity-85";
                 badgeStyle = "bg-sky-500/20 text-sky-300 border-sky-500/40";
               }
 
               return (
                 <div
                   key={node.id}
-                  className={`p-4 rounded-xl border transition-all ${cardStyle}`}
+                  onClick={() => setSelectedNodeId(node.id)}
+                  className={`p-4 rounded-xl border transition-all cursor-pointer ${cardStyle} ${
+                    selectedNodeId === node.id ? "ring-2 ring-sky-400/60" : ""
+                  }`}
                 >
                   <div className="flex items-center justify-between mb-2">
                     <span className="font-mono font-bold text-sm">{node.id}</span>
@@ -275,6 +281,34 @@ export default function KavachDashboard() {
                       ⚠ {node.threat_type}
                     </div>
                   )}
+
+                  {/* Quick Per-Node Isolate / Restore Buttons */}
+                  {!isHealthy && (
+                    <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center gap-2">
+                      {(isTamper || isCutoff) && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            triggerAction("/api/isolate-node", { node_id: node.id });
+                          }}
+                          className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded bg-sky-600/25 hover:bg-sky-600/40 border border-sky-500/40 text-sky-300 text-[11px] font-semibold transition"
+                        >
+                          <Lock className="w-3 h-3" />
+                          Isolate
+                        </button>
+                      )}
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          triggerAction("/api/reset-node", { node_id: node.id });
+                        }}
+                        className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold transition"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        Restore
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -287,29 +321,55 @@ export default function KavachDashboard() {
             Demo & Fleet Controls
           </h2>
 
+          {/* Target Substation Selector */}
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-medium text-slate-400 block">
+              Target Substation (or click any card)
+            </label>
+            <select
+              value={selectedNodeId}
+              onChange={(e) => setSelectedNodeId(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 text-slate-200 text-xs font-mono rounded-lg px-3 py-2 focus:outline-none focus:border-sky-500"
+            >
+              {grid.nodes.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.id} — {n.status}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="space-y-2.5">
             <button
-              onClick={() => triggerAction("/api/simulate-attack")}
+              onClick={() => triggerAction("/api/simulate-attack", { node_id: selectedNodeId })}
               className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/50 text-rose-300 text-xs font-semibold transition"
             >
               <ShieldAlert className="w-4 h-4" />
-              Simulate Cyber-Injection
+              Inject Attack on {selectedNodeId}
             </button>
 
             <button
-              onClick={() => triggerAction("/api/simulate-cutoff")}
+              onClick={() => triggerAction("/api/simulate-cutoff", { node_id: selectedNodeId })}
               className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/50 text-amber-300 text-xs font-semibold transition"
             >
               <Zap className="w-4 h-4" />
-              Simulate Grid Overload Cutoff
+              Overload Cutoff on {selectedNodeId}
             </button>
 
             <button
-              onClick={() => triggerAction("/api/contain")}
+              onClick={() => triggerAction("/api/isolate-node", { node_id: selectedNodeId })}
               className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/50 text-sky-300 text-xs font-semibold transition"
             >
               <Lock className="w-4 h-4" />
-              Manual Isolate & Reroute
+              Isolate {selectedNodeId}
+            </button>
+
+            <button
+              onClick={() => triggerAction("/api/reset-node", { node_id: selectedNodeId })}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/50 text-emerald-300 text-xs font-semibold transition"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Restore {selectedNodeId}
             </button>
           </div>
 
@@ -317,7 +377,7 @@ export default function KavachDashboard() {
 
           <div className="space-y-2.5">
             <div className="text-[11px] text-slate-400">
-              Zero-Touch Multi-Town Provisioning:
+              Fleet Provisioning & Global Controls:
             </div>
             <button
               onClick={() => triggerAction("/api/scale-town")}
@@ -328,11 +388,19 @@ export default function KavachDashboard() {
             </button>
 
             <button
+              onClick={() => triggerAction("/api/contain")}
+              className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-medium transition"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Isolate All Threats
+            </button>
+
+            <button
               onClick={() => triggerAction("/api/reset")}
               className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Reset Grid Simulation
+              Reset All Substations
             </button>
           </div>
         </aside>

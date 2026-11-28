@@ -114,8 +114,30 @@ async def websocket_endpoint(websocket: WebSocket):
 
 
 # --- Control Endpoints for Frontend Buttons ---
+from typing import Optional
+from fastapi import HTTPException
+
+
 class ModeRequest(BaseModel):
     mode: str  # "CRISIS" or "PEACETIME"
+
+
+class NodeRequest(BaseModel):
+    node_id: Optional[str] = None  # e.g., "SUB-04"
+
+
+def _find_node(node_id: Optional[str], fallback_index: int = 0):
+    nodes = grid_state["nodes"]
+    if node_id:
+        for node in nodes:
+            if node["id"] == node_id.upper():
+                return node
+        raise HTTPException(status_code=404, detail=f"Substation {node_id} not found")
+    # Fallback to first healthy node, or the default index
+    for node in nodes:
+        if node["status"] == "HEALTHY":
+            return node
+    return nodes[fallback_index]
 
 
 @app.post("/api/mode")
@@ -125,23 +147,45 @@ def set_mode(req: ModeRequest):
 
 
 @app.post("/api/simulate-attack")
-def simulate_attack():
-    target = grid_state["nodes"][0]
+def simulate_attack(req: Optional[NodeRequest] = None):
+    target = _find_node(req.node_id if req else None, fallback_index=0)
     target["status"] = "CYBER_TAMPER"
     target["threat_type"] = "Spoofed DNP3/Modbus Trip Packet"
     grid_state["active_alert"] = f"CRITICAL: Rogue command injected at {target['id']}!"
-    return {"status": "attack_triggered"}
+    return {"status": "attack_triggered", "target": target["id"]}
 
 
 @app.post("/api/simulate-cutoff")
-def simulate_cutoff():
-    target = grid_state["nodes"][1]
+def simulate_cutoff(req: Optional[NodeRequest] = None):
+    target = _find_node(req.node_id if req else None, fallback_index=1)
     target["status"] = "OVERLOAD_CUTOFF"
     target["load"] = 104
     target["voltage"] = 8.9
     target["threat_type"] = "Physical Transformer Overload (>100%)"
     grid_state["active_alert"] = f"WARNING: Physical overload cutoff at {target['id']} — rerouting load."
-    return {"status": "cutoff_triggered"}
+    return {"status": "cutoff_triggered", "target": target["id"]}
+
+
+@app.post("/api/isolate-node")
+def isolate_single_node(req: NodeRequest):
+    target = _find_node(req.node_id)
+    target["status"] = "ISOLATED"
+    target["voltage"] = 0.0
+    target["load"] = 0
+    grid_state["losses_prevented"] += 45000
+    grid_state["active_alert"] = f"ISOLATED {target['id']}: Quarantined node from SCADA bus & rerouted load."
+    return {"status": "isolated", "target": target["id"]}
+
+
+@app.post("/api/reset-node")
+def reset_single_node(req: NodeRequest):
+    target = _find_node(req.node_id)
+    target["status"] = "HEALTHY"
+    target["voltage"] = 11.0
+    target["load"] = random.randint(55, 75)
+    target["threat_type"] = None
+    grid_state["active_alert"] = f"RESTORED {target['id']}: Node verified clean, TLS tunnel active, back online."
+    return {"status": "restored", "target": target["id"]}
 
 
 @app.post("/api/contain")
