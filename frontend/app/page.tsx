@@ -33,8 +33,8 @@ interface GridState {
   mrr: number;
 }
 
-const API_BASE = "http://127.0.0.1:8000";
-const WS_URL = "ws://127.0.0.1:8000/ws";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+const WS_URL = process.env.NEXT_PUBLIC_WS_URL || "ws://127.0.0.1:8000/ws";
 
 export default function KavachDashboard() {
   const [grid, setGrid] = useState<GridState | null>(null);
